@@ -34,7 +34,7 @@ async function codesPanel(el, isAdmin) {
   const quota = isAdmin ? null : (await api('/teacher/classes')).codeQuota;
   el.innerHTML = `<div class="card"><b>Tạo mã kích hoạt Premium</b>${isAdmin ? '' : `<p class="muted" style="font-size:14px;margin:4px 0 0">Hạn mức còn lại: <b id="qt">${quota}</b> mã. Quản trị viên cấp thêm hạn mức khi trung tâm mua gói.</p>`}
    <form id="cg" class="grid3" style="margin-top:12px;align-items:end"><label class="fld"><span>Số lượng mã</span><input class="inp" name="count" type="number" min="1" max="${isAdmin ? 500 : 200}" value="10"></label>
-    <label class="fld"><span>Số ngày Premium</span><input class="inp" name="days" type="number" min="1" max="3650" value="90"></label>
+    <label class="fld"><span>Số ngày Premium</span><input class="inp" name="days" type="number" min="1" max="3650" value="365"></label>
     <label class="fld"><span>Ghi chú (lô, lớp…)</span><input class="inp" name="note" maxlength="100"></label>
     <button class="btn p" style="margin-bottom:12px">Tạo mã</button></form></div>
    <h2>Danh sách mã</h2>
@@ -139,7 +139,7 @@ async function aStats(el) {
    <div class="kpi" style="margin-top:10px">${k(r.exams.today, 'đề thi thử hôm nay')}${k(r.exams.week, 'đề thi thử 7 ngày')}${k(r.exams.done7 ? Math.round((r.exams.pass7 * 100) / r.exams.done7) + '%' : '–', 'tỉ lệ đạt 7 ngày')}${k(r.codes.used30, 'mã kích hoạt dùng 30 ngày')}</div>
    <h2>Đăng ký mới 14 ngày</h2><div class="card"><div class="bars">${days.map((d) => `<div style="height:${((m.get(d) || 0) * 100) / mx}%"><span>${m.get(d) || ''}</span></div>`).join('')}</div><div class="blabels">${days.map((d) => `<span>${d.slice(8)}</span>`).join('')}</div></div>
    <h2>Tóm tắt</h2><div class="card"><div class="tscroll"><table class="tbl">
-    <tr><td>Học viên / Giáo viên</td><td class="num">${r.users.students} / ${r.users.teachers}</td></tr>
+    <tr><td>Học viên đã đăng ký / Đang học thử / Giáo viên</td><td class="num">${r.users.students} / ${r.users.guests} / ${r.users.teachers}</td></tr>
     <tr><td>Mã kích hoạt đã tạo / đã dùng</td><td class="num">${r.codes.total} / ${r.codes.used}</td></tr>
     <tr><td>Lời giải AI đã lưu / đã duyệt</td><td class="num">${r.ai.total} / ${r.ai.approved}</td></tr></table></div></div>`;
 }
@@ -148,7 +148,7 @@ async function aUsers(el, q = '', page = 0) {
   $('#us').onsubmit = (e) => { e.preventDefault(); aUsers(el, e.target.q.value.trim(), 0); };
   const r = await api(`/admin/users?q=${encodeURIComponent(q)}&page=${page}`);
   $('#ul').innerHTML = (r.users.length ? `<div class="tscroll"><table class="tbl"><tr><th>Người dùng</th><th>Vai trò</th><th>Premium đến</th><th>Lớp</th><th>Đăng ký</th><th>Hoạt động</th><th></th></tr>
-    ${r.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.locked ? ' <span class="chip l">Đã khóa</span>' : ''}<br><small class="muted">${esc(u.email)}</small></td><td>${ROLE[u.role]}${u.role === 'teacher' ? `<br><small class="muted">hạn mức ${u.code_quota} mã</small>` : ''}</td>
+    ${r.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.locked ? ' <span class="chip l">Đã khóa</span>' : ''}${u.guest ? ' <span class="chip">Học thử</span>' : ''}<br><small class="muted">${u.guest ? 'chưa lưu tài khoản' : esc(u.email)}</small></td><td>${ROLE[u.role]}${u.role === 'teacher' ? `<br><small class="muted">hạn mức ${u.code_quota} mã</small>` : ''}</td>
       <td>${u.premium_until && new Date(u.premium_until) > new Date() ? fmtDate(u.premium_until) : '<span class="muted">–</span>'}</td><td>${esc(u.class_name || '')}</td><td>${fmtDate(u.created_at)}</td><td>${ago(u.last_seen)}</td>
       <td><button class="btn sm" data-u='${esc(JSON.stringify(u))}'>Quản lý</button></td></tr>`).join('')}</table></div>` : '<p class="muted" style="margin:0">Không có người dùng phù hợp.</p>') +
     `<div class="nav">${page ? '<button class="btn sm" id="pp">← Trang trước</button>' : ''}<span class="sp"></span>${r.users.length === 50 ? '<button class="btn sm" id="np">Trang sau →</button>' : ''}</div>`;

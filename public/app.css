@@ -242,3 +242,4 @@ select.inp{appearance:auto}
 @media(max-width:640px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid,.grid3,.games,.price{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){.road .car{transition:none}.road.go::before,.road .car.shake,.spin{animation:none}}
 @media(prefers-reduced-motion:no-preference){.card{animation:in .18s ease-out}@keyframes in{from{opacity:.7;transform:translateY(3px)}}}
+.lnav .btn{white-space:nowrap}

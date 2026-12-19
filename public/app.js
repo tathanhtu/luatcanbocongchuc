@@ -155,7 +155,7 @@ function renderNav() {
   const r = curRoute(), brand = esc(INFO.settings.brand_name || 'HọcLái600');
   $('#side').innerHTML = `<div class="brand"><img src="icon.svg" alt="">${brand}</div>` +
     items.map(([k, t, ic]) => `<button class="nv${r === k ? ' on' : ''}" data-nav="${k}">${I[ic]}<span>${t}</span></button>`).join('') +
-    `<div class="who"><b>${esc(ME.name)}</b><span>${esc(ME.email)}</span><div style="margin-top:6px"><span class="plan${ME.premium ? ' pro' : ''}">${ME.premium ? 'Premium' : 'Miễn phí'}</span></div></div>`;
+    `<div class="who"><b>${esc(ME.name)}</b><span>${ME.guest ? 'Chưa lưu tài khoản' : esc(ME.email)}</span><div style="margin-top:6px"><span class="plan${ME.premium ? ' pro' : ''}">${ME.premium ? 'Premium' : 'Miễn phí'}</span></div></div>`;
   $('#tabbar').innerHTML = NAV.map(([k, t, ic]) => `<button class="${r === k ? 'on' : ''}" data-nav="${k}" aria-label="${t}">${I[ic]}<span>${t}</span></button>`).join('');
   $$('[data-nav]').forEach((b) => (b.onclick = () => go(b.dataset.nav)));
 }
@@ -254,6 +254,7 @@ export async function upsell(reason) {
   try { await refreshMe(); } catch {}
   if (!ME) return route();
   const s = INFO.settings || {};
+  if (ME.guest) return claimModal(() => upsell(reason), `${reason ? reason + ' ' : ''}Mở trọn bộ chỉ ${priceShort()}. Trước tiên hãy lưu tài khoản để gói Premium gắn với bạn, không bị mất.`);
   modal({
     title: 'Nâng cấp Premium', ok: 'Kích hoạt', cancel: 'Để sau',
     html: `${reason ? `<p>${esc(reason)}</p>` : ''}
@@ -305,6 +306,39 @@ export async function route() {
 }
 window.addEventListener('hashchange', route);
 
+// Giá ngắn gọn lấy từ bảng giá trong cài đặt (vd "99.000đ")
+function priceShort() {
+  const t = (INFO.settings && INFO.settings.price_text) || '';
+  const m = t.match(/\d{1,3}(?:[.,]\d{3})+\s*(?:đ|₫|vnđ|VNĐ)|\d+\s*k\b/i);
+  return m ? m[0].replace(/\s+/g, '') : 'Premium';
+}
+async function tryGuest(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/auth/guest', { method: 'POST' });
+    ME = r.user; Q = []; S = blank();
+    await refreshMe();
+    history.replaceState(null, '', '#/'); route();
+    setTimeout(() => toast('Chào bạn! Học thử ngay, không cần đăng ký'), 400);
+  } catch (e) { if (btn) btn.disabled = false; toast(e.message, true); }
+}
+// Khách lưu tài khoản để giữ tiến độ (sau đó mới mua Premium / vào lớp)
+function claimModal(after, reason) {
+  modal({
+    title: 'Lưu tài khoản của bạn', ok: 'Lưu tài khoản',
+    html: `<p class="muted" style="margin-top:-4px">${esc(reason || 'Giữ nguyên toàn bộ tiến độ đang học, đăng nhập lại được trên mọi máy.')}</p>
+      <label class="fld"><span>Họ và tên</span><input class="inp" id="cn" autocomplete="name" maxlength="60"></label>
+      <label class="fld"><span>Email</span><input class="inp" id="ce2" type="email" autocomplete="email" maxlength="190"></label>
+      <label class="fld"><span>Mật khẩu</span><input class="inp" id="cp" type="password" autocomplete="new-password" maxlength="128"><small>Ít nhất 8 ký tự, gồm cả chữ và số.</small></label>`,
+    onOk: async (c) => {
+      await pushState();
+      await api('/me/claim', { method: 'POST', body: { name: $('#cn', c).value.trim(), email: $('#ce2', c).value.trim(), password: $('#cp', c).value } });
+      await refreshMe(); renderNav(); toast('Đã lưu tài khoản!');
+      if (after) setTimeout(after, 300); else route();
+    }
+  });
+}
+
 // ---------- trang giới thiệu ----------
 function landing() {
   setPage('landing');
@@ -313,11 +347,12 @@ function landing() {
   $('#app').innerHTML = `
   <section class="land"><div class="in">
    <div class="lnav"><div class="brand"><img src="icon.svg" alt="">${brand}</div><span class="sp"></span>
-    <a class="btn sm ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" href="#/dangnhap">Đăng nhập</a><a class="btn sm y" href="#/dangky">Đăng ký</a></div>
+    <a class="btn sm ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" href="#/dangnhap">Đăng nhập</a><button class="btn sm y" data-try>Học thử</button></div>
    <div class="lhero">
     <div><h1>Đậu lý thuyết lái xe hạng B <em>ngay lần đầu</em></h1>
      <p>Ôn đủ ${INFO.questions || 600} câu hỏi sát hạch theo bộ đề hiện hành, thi thử chấm như thật, chơi mà nhớ, và có gia sư AI giải thích từng câu bạn làm sai.</p>
-     <div class="nav"><a class="btn y" href="#/dangky">Học miễn phí ngay</a><button class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" id="seeprice">Xem gói Premium</button></div>
+     <div class="nav"><button class="btn y" data-try>Học thử ngay · không cần đăng ký</button><button class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" id="seeprice">Trọn bộ ${esc(priceShort())}</button></div>
+     <p style="font-size:14px;opacity:.85;margin:10px 0 0">Bấm một chạm là học: ôn 60 câu điểm liệt, chương 1–2 và ${esc(s.free_exams_per_day || '2')} đề thi thử miễn phí mỗi ngày.</p>
      <div class="trust"><div><b>${INFO.questions || 600}</b>câu hỏi chính thức</div><div><b>${INFO.liet || 60}</b>câu điểm liệt</div><div><b>30 câu · 20 phút</b>đề thi thử chuẩn hạng B</div></div></div>
     <div class="phone" aria-hidden="true"><div class="scr">
      <div class="meta"><span class="chip">Câu 19</span><span class="chip l">Điểm liệt</span></div>
@@ -345,15 +380,16 @@ function landing() {
    <div class="price">
     <div class="card"><h3>Miễn phí</h3><p class="muted">Làm quen và ôn câu điểm liệt</p>
      <ul><li>Chương 1, 2 và đủ ${INFO.liet || 60} câu điểm liệt</li><li>${esc(s.free_exams_per_day || '1')} đề thi thử mỗi ngày</li><li>Trò chơi, Đề của ngày, xếp hạng</li><li class="no">Chương 3–6 (sa hình, biển báo…)</li><li class="no">Gia sư AI</li></ul>
-     <a class="btn w" href="#/dangky">Đăng ký miễn phí</a></div>
-    <div class="card pro"><h3>Premium</h3><p class="muted">Ôn trọn bộ, thi không giới hạn</p>
+     <button class="btn w" data-try>Học thử ngay</button></div>
+    <div class="card pro"><h3>Premium</h3><p style="font-size:30px;font-weight:800;margin:2px 0">${esc(priceShort())}</p><p class="muted">Ôn trọn bộ, thi không giới hạn</p>
      <ul><li>Đủ ${INFO.questions || 600} câu, 6 chương, 318 hình</li><li>Thi thử không giới hạn</li><li>Gia sư AI giải thích từng câu</li><li>Mọi trò chơi và huy hiệu</li></ul>
      ${s.price_text ? `<div class="qa pre">${esc(s.price_text)}</div>` : ''}
      <p class="muted pre" style="font-size:14px">${s.contact_text ? esc(s.contact_text) : 'Kích hoạt bằng mã do trung tâm đào tạo hoặc quản trị viên cấp.'}</p>
-     <a class="btn y w" href="#/dangky">Đăng ký rồi nhập mã</a></div>
+     <button class="btn y w" data-try>Học thử trước, mua sau</button></div>
    </div></div></section>
   <footer class="foot">Bộ câu hỏi: 600 câu hỏi dùng cho sát hạch lái xe cơ giới đường bộ ban hành kèm Công văn 2262/CSGT-P5 ngày 07/5/2025 (áp dụng từ 01/6/2025).<br>© ${new Date().getFullYear()} ${brand}</footer>`;
   $('#seeprice').onclick = () => $('#gia').scrollIntoView({ behavior: 'smooth' });
+  $$('[data-try]').forEach((b) => (b.onclick = () => tryGuest(b)));
 }
 
 // ---------- đăng nhập / đăng ký ----------
@@ -368,10 +404,12 @@ function authPage(kind) {
    <label class="fld"><span>Mật khẩu</span><div class="pw"><input class="inp" name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" required maxlength="128"><button type="button" id="eye">Hiện</button></div>${reg ? '<small>Ít nhất 8 ký tự, gồm cả chữ và số.</small>' : ''}</label>
    <p class="err" id="ae"></p>
    <button class="btn p w" id="as" type="submit">${reg ? 'Đăng ký' : 'Đăng nhập'}</button>
+   <button type="button" class="btn ghost w" style="margin-top:10px" data-try>Học thử ngay, không cần đăng ký</button>
    <p style="text-align:center;margin:14px 0 0">${reg ? 'Đã có tài khoản? <a href="#/dangnhap">Đăng nhập</a>' : 'Chưa có tài khoản? <a href="#/dangky">Đăng ký miễn phí</a>'}</p>
    ${reg ? '' : `<p class="muted" style="font-size:13px;text-align:center;margin:10px 0 0">Quên mật khẩu? Liên hệ trung tâm hoặc quản trị viên để được cấp mật khẩu tạm.${s.contact_text ? '<br>' + esc(s.contact_text) : ''}</p>`}
   </form></div>`;
   const f = $('#af');
+  $$('[data-try]').forEach((b) => (b.onclick = () => tryGuest(b)));
   $('#eye').onclick = () => { const p = f.password; p.type = p.type === 'password' ? 'text' : 'password'; $('#eye').textContent = p.type === 'password' ? 'Hiện' : 'Ẩn'; };
   f.onsubmit = async (e) => {
     e.preventDefault(); $('#ae').textContent = '';
@@ -427,15 +465,16 @@ function soundBtn(parent) {
   parent.appendChild(tb);
 }
 function premiumBanner() {
+  if (ME.guest) return `<div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;border-color:var(--blue)"><div style="flex:1;min-width:220px"><b>Bạn đang học thử</b><div class="muted" style="font-size:14px">Lưu tài khoản (miễn phí) để giữ tiến độ và học trên máy khác. Mở trọn bộ ${TOTAL} câu chỉ ${esc(priceShort())}.</div></div><button class="btn p" data-claim>Lưu tài khoản</button><button class="btn y" data-up>Mua trọn bộ</button></div>`;
   if (isPremium()) return '';
   return `<div class="card" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;border-color:var(--yel)"><div style="flex:1;min-width:220px"><b>Bạn đang dùng gói miễn phí</b><div class="muted" style="font-size:14px">Đang mở chương 1, 2 và ${INFO.liet || 60} câu điểm liệt. Nâng cấp để ôn đủ ${TOTAL} câu, thi thử không giới hạn và có gia sư AI.</div></div><button class="btn y" data-up>Nâng cấp Premium</button></div>`;
 }
-function bindUp() { $$('[data-up]').forEach((b) => (b.onclick = () => upsell())); }
+function bindUp() { $$('[data-up]').forEach((b) => (b.onclick = () => upsell())); $$('[data-claim]').forEach((b) => (b.onclick = () => claimModal())); }
 function home() {
   view = { type: 'home' };
   const okN = Object.values(S.done).filter((d) => d.ok).length, doneN = Object.keys(S.done).length;
   const L = Q.filter((q) => q.liet), liet = stat(L), last = S.exams[S.exams.length - 1], passN = S.exams.filter((e) => e.pass).length;
-  $('#top').innerHTML = `<div class="in"><div class="toprow"><h1 style="margin:6px 0 2px">Chào ${esc(ME.name.split(' ').slice(-1)[0])}, sẵn sàng lấy bằng hạng B?</h1><span class="sp"></span></div>
+  $('#top').innerHTML = `<div class="in"><div class="toprow"><h1 style="margin:6px 0 2px">${ME.guest ? 'Chào bạn' : 'Chào ' + esc(ME.name.split(' ').slice(-1)[0])}, sẵn sàng lấy bằng hạng B?</h1><span class="sp"></span></div>
    <p>Đi qua 6 chặng, gom đủ sao ở mỗi chặng. Bấm vào trạm để ôn chặng đó.</p>
    <div class="journey">${journeySVG()}<div class="jcap"><span>Xuất phát</span><span>${Math.round((okN * 100) / TOTAL)}% câu đã trả lời đúng</span><span>Cấp bằng</span></div></div>
    <div class="stats"><div class="stat"><b>${readiness()}%</b><span>mức sẵn sàng thi</span></div>
@@ -704,6 +743,19 @@ async function leaderboard(scope = 'all') {
 // ---------- tài khoản ----------
 async function account() {
   view = { type: 'account' };
+  if (ME.guest) {
+    header('Tài khoản', 'Bạn đang học thử, chưa lưu tài khoản');
+    $('#app').innerHTML = `<div class="card"><b style="font-size:18px">Lưu tài khoản miễn phí</b>
+      <p style="margin:6px 0 0">Tiến độ học thử đang gắn với trình duyệt này. Lưu tài khoản bằng email và mật khẩu để không bị mất và học tiếp trên điện thoại, máy tính khác.</p>
+      <div class="nav"><button class="btn p" data-claim>Lưu tài khoản</button><button class="btn y" data-up>Mua trọn bộ ${esc(priceShort())}</button></div></div>
+     <h2>Cài đặt học tập</h2>
+     <div class="card"><label class="toggle" style="color:var(--ink)"><input type="checkbox" id="snd" ${S.sound ? 'checked' : ''}> Âm thanh và rung khi trả lời</label></div>
+     <div class="nav" style="margin-top:26px"><button class="btn ghost" id="lo">Đã có tài khoản? Đăng nhập</button></div>`;
+    bindUp();
+    $('#snd').onchange = (e) => { S.sound = e.target.checked; save(); };
+    $('#lo').onclick = () => modal({ title: 'Thoát chế độ học thử?', html: '<p>Tiến độ học thử chưa lưu tài khoản sẽ bị mất. Nếu muốn giữ, hãy bấm Lưu tài khoản trước.</p>', ok: 'Thoát và đăng nhập', okClass: 'r', onOk: async () => { await logout(); location.hash = '#/dangnhap'; } });
+    return;
+  }
   header('Tài khoản', ME.email);
   const roleName = { student: 'Học viên', teacher: 'Giáo viên / Trung tâm', admin: 'Quản trị viên' }[ME.role];
   $('#app').innerHTML = `

@@ -50,7 +50,9 @@ ok(r.s === 200 && r.j.questions.length === 30 && r.j.questions.every((x) => x.c 
 const ex = r.j;
 ok(ex.questions.filter((x) => x.liet).length >= 1, 'exam has a liet question');
 r = await stu('POST', '/exam/start', {});
-ok(r.s === 402, 'free exam limit enforced');
+ok(r.s === 200, 'second free exam allowed (2/day)');
+r = await stu('POST', '/exam/start', {});
+ok(r.s === 402, 'free exam limit enforced (2/day)');
 const qs = (await admin('GET', '/questions')).j.questions;
 const byId = new Map(qs.map((x) => [x.id, x]));
 const answers = {};
@@ -197,6 +199,30 @@ r = await del('POST', '/me/delete', { password: 'matkhau123' });
 ok(r.s === 200, 'account deleted');
 r = await del('POST', '/auth/login', { email: `xoa${rnd}@test.vn`, password: 'matkhau123' });
 ok(r.s === 401, 'deleted account cannot login');
+
+// Học thử một chạm (khách) rồi lưu tài khoản
+const g = client();
+r = await g('POST', '/auth/guest', {});
+ok(r.s === 200 && r.j.user.guest && r.j.user.email === '', 'guest created');
+r = await g('GET', '/questions');
+ok(r.s === 200 && !r.j.premium && r.j.questions.length < 600, 'guest gets free subset');
+r = await g('POST', '/exam/start', {});
+ok(r.s === 200, 'guest can take exam');
+r = await g('POST', '/me/redeem', { code: codes[2] });
+ok(r.s === 400 && /lưu tài khoản/.test(r.j.error), 'guest must claim before redeem');
+await g('PUT', '/state', { state: { done: { 1: { ok: true, w: 0, n: 1 } }, xp: 999999 } });
+r = await stu('GET', '/leaderboard');
+ok(!r.j.top.some((x) => x.xp === 999999), 'guests hidden from leaderboard');
+r = await g('POST', '/me/claim', { name: 'Lê Văn Khách', email: `an${rnd}@test.vn`, password: 'matkhau123' });
+ok(r.s === 409, 'claim with taken email rejected');
+r = await g('POST', '/me/claim', { name: 'Lê Văn Khách', email: `khach${rnd}@test.vn`, password: 'matkhau123' });
+ok(r.s === 200 && !r.j.user.guest && r.j.user.email === `khach${rnd}@test.vn`, 'guest claimed account');
+r = await g('GET', '/state');
+ok(r.j.state && r.j.state.done && r.j.state.done[1], 'progress kept after claim');
+r = await g('POST', '/me/claim', { name: 'X Y', email: `k2${rnd}@test.vn`, password: 'matkhau123' });
+ok(r.s === 400, 'cannot claim twice');
+r = await client()('POST', '/auth/login', { email: `khach${rnd}@test.vn`, password: 'matkhau123' });
+ok(r.s === 200, 'claimed account can log in');
 
 // Đăng xuất
 r = await tea('POST', '/auth/logout', {});
