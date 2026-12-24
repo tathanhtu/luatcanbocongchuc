@@ -18,7 +18,7 @@ useDriver({
 
 const { default: api } = await import('../api/index.js');
 const ROOT = join(process.cwd(), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 
 const server = http.createServer(async (req, res) => {
   if (req.url.startsWith('/api/')) {
@@ -35,6 +35,8 @@ const server = http.createServer(async (req, res) => {
     const s = await stat(f);
     if (!s.isFile()) throw 0;
     res.setHeader('Content-Type', TYPES[extname(f)] || 'application/octet-stream');
+    // Giống vercel.json: phông chữ lưu lâu, hình 7 ngày, khung app 5 phút, sw.js không lưu
+    res.setHeader('Cache-Control', p.startsWith('/fonts/') ? 'public, max-age=31536000, immutable' : p.startsWith('/img/') ? 'public, max-age=604800' : p === '/sw.js' || p === '/index.html' ? 'no-cache' : 'public, max-age=300');
     res.end(await readFile(f));
   } catch {
     res.statusCode = 404; res.end('Not found');

@@ -37,6 +37,7 @@ export async function api(path, { method = 'GET', body } = {}) {
   return j;
 }
 function sessionLost() {
+  try { localStorage.removeItem(QKEY); } catch {}
   ME = null; Q = []; S = blank(); view = null; stopTimer();
   toast('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại', true);
   location.hash = '#/dangnhap'; route();
@@ -63,13 +64,31 @@ async function pushState(keepalive) {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pushState(true); });
 
+// Bộ đề được giữ trên máy theo mã phiên bản; máy chủ chỉ gửi lại khi đề thay đổi hoặc đổi gói
+const QKEY = 'hl600-q';
+let BOOT = null;
+function setQ(list, total) { Q = list || []; TOTAL = total || 600; byId = {}; for (const q of Q) byId[q.id] = q; }
+function qCache() { try { return JSON.parse(localStorage.getItem(QKEY)); } catch { return null; } }
+function saveQCache(qv, list) { try { localStorage.setItem(QKEY, JSON.stringify({ qv, list })); } catch {} }
+async function bootFetch() {
+  const c = qCache();
+  let m = await api('/boot' + (c && c.qv && c.list ? '?qv=' + encodeURIComponent(c.qv) : ''));
+  if (m.user && !m.qlist && !(c && c.list)) m = await api('/boot');
+  ME = m.user; INFO = m;
+  if (ME) {
+    if (m.qlist) saveQCache(m.qv, m.qlist);
+    setQ(m.qlist || c.list, m.total);
+    BOOT = { state: m.state };
+  } else { Q = []; BOOT = null; }
+}
 async function loadQuestions() {
   const qs = await api('/questions');
-  Q = qs.questions; TOTAL = qs.total; byId = {}; for (const q of Q) byId[q.id] = q;
+  setQ(qs.questions, qs.total); saveQCache(qs.qv, qs.questions);
   if (ME) ME.premium = qs.premium;
 }
 async function loadData() {
-  const [, st] = await Promise.all([loadQuestions(), api('/state')]);
+  if (!BOOT) await bootFetch();
+  const st = BOOT || { state: null }; BOOT = null;
   let local = null;
   try { local = JSON.parse(localStorage.getItem(LKEY())); } catch {}
   const server = st.state;
@@ -230,6 +249,7 @@ function smartQueue() {
   const fresh = Q.filter((q) => !S.done[q.id]).sort((a, b) => (b.liet - a.liet) || (a.id - b.id));
   return { due: due.length, list: due.concat(fresh).slice(0, 20) };
 }
+const prefetch = (q) => { for (const f of (q && q.img) || []) { const i = new Image(); i.src = 'img/' + encodeURIComponent(f); } };
 const imgs = (q) => (q.img || []).map((f) => `<img class="qimg" loading="lazy" src="img/${encodeURIComponent(f)}" alt="Hình minh họa câu ${q.id}">`).join('');
 
 // ---------- gia sư AI ----------
@@ -290,7 +310,7 @@ export async function route() {
     return landing();
   }
   if (r === 'dangnhap' || r === 'dangky') { history.replaceState(null, '', '#/'); }
-  if (!Q.length) {
+  if (!Q.length || BOOT) {
     setPage('app'); header('Đang tải bộ câu hỏi…', ''); $('#app').innerHTML = '<div class="boot"><div class="spin"></div></div>';
     try { await loadData(); } catch (e) { $('#app').innerHTML = `<div class="card"><p class="qt">Không tải được dữ liệu</p><p>${esc(e.message)}</p><button class="btn p" id="rt">Thử lại</button></div>`; $('#rt').onclick = route; return; }
   }
@@ -317,7 +337,7 @@ async function tryGuest(btn) {
   try {
     const r = await api('/auth/guest', { method: 'POST' });
     ME = r.user; Q = []; S = blank();
-    await refreshMe();
+    await bootFetch();
     history.replaceState(null, '', '#/'); route();
     setTimeout(() => toast('Chào bạn! Học thử ngay, không cần đăng ký'), 400);
   } catch (e) { if (btn) btn.disabled = false; toast(e.message, true); }
@@ -421,7 +441,7 @@ function authPage(kind) {
     try {
       const r = await api(reg ? '/auth/register' : '/auth/login', { method: 'POST', body });
       ME = r.user; Q = []; S = blank();
-      await refreshMe();
+      await bootFetch();
       toast(reg ? 'Tạo tài khoản thành công!' : 'Đăng nhập thành công');
       history.replaceState(null, '', '#/'); route();
     } catch (err) { $('#ae').textContent = err.message; $('#as').disabled = false; }
@@ -531,7 +551,7 @@ function renderPractice() {
   $('#nx').onclick = () => { if (v.i < v.list.length - 1) { v.i++; renderPractice(); window.scrollTo(0, 0); } else route(); };
   $('#sh').onchange = (e) => { v.show = e.target.checked; renderPractice(); };
   $$('.dot').forEach((b) => (b.onclick = () => { v.i = +b.dataset.i; renderPractice(); window.scrollTo(0, 0); }));
-  bindAI($('#app'));
+  bindAI($('#app')); prefetch(v.list[v.i + 1]);
   const cur = $('.dot.cur'); if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
@@ -578,6 +598,7 @@ function renderExam() {
   $('#pv').onclick = () => { v.i--; renderExam(); };
   $('#nx').onclick = () => { v.i++; renderExam(); };
   $$('.dot').forEach((b) => (b.onclick = () => { v.i = +b.dataset.i; renderExam(); }));
+  prefetch(v.list[v.i + 1]);
   $('#sb').onclick = () => { const left = v.list.length - Object.keys(v.ans).length; modal({ title: 'Nộp bài?', html: `<p>${left ? `Còn ${left} câu chưa trả lời.` : 'Bạn đã trả lời đủ 30 câu.'}</p>`, ok: 'Nộp bài', cancel: 'Làm tiếp', onOk: () => { submitExam(); } }); };
 }
 async function submitExam() {
@@ -666,6 +687,7 @@ function renderGame() {
   $('#app').innerHTML = `<div class="hud" id="hud">${hud()}</div>${roadHtml(p)}<div class="card"><div class="meta"><span class="chip">Câu ${q.id}</span>${q.liet ? '<span class="chip l">Điểm liệt</span>' : ''}</div>
    <p class="qt">${esc(q.q)}</p>${imgs(q)}${q.a.map((t, k) => `<button class="opt" data-k="${k + 1}"><span class="n">${k + 1}</span><span>${esc(t)}</span></button>`).join('')}<p class="fb" id="fb"></p></div>`;
   $$('.opt').forEach((b) => (b.onclick = () => answerGame(+b.dataset.k)));
+  prefetch(v.list[v.i + 1]);
 }
 function answerGame(k) {
   const v = view; if (!v || v.type !== 'game' || v.locked || v.over) return; v.locked = true;
@@ -786,13 +808,13 @@ async function account() {
   $('#del').onclick = () => modal({
     title: 'Xóa vĩnh viễn tài khoản?', okClass: 'r', ok: 'Xóa tài khoản',
     html: '<p>Toàn bộ tiến độ, lịch sử thi và thời hạn Premium còn lại sẽ bị xóa, không thể khôi phục.</p><label class="fld"><span>Nhập mật khẩu để xác nhận</span><input class="inp" type="password" id="dp" autocomplete="current-password"></label>',
-    onOk: async (card) => { await api('/me/delete', { method: 'POST', body: { password: $('#dp', card).value } }); try { localStorage.removeItem(LKEY()); } catch {} ME = null; Q = []; S = blank(); toast('Đã xóa tài khoản'); history.replaceState(null, '', '#/'); route(); }
+    onOk: async (card) => { await api('/me/delete', { method: 'POST', body: { password: $('#dp', card).value } }); try { localStorage.removeItem(LKEY()); localStorage.removeItem(QKEY); } catch {} ME = null; Q = []; S = blank(); toast('Đã xóa tài khoản'); history.replaceState(null, '', '#/'); route(); }
   });
 }
 async function logout() {
   await pushState();
   try { await api('/auth/logout', { method: 'POST' }); } catch {}
-  try { localStorage.removeItem(LKEY()); } catch {}
+  try { localStorage.removeItem(LKEY()); localStorage.removeItem(QKEY); } catch {}
   ME = null; Q = []; S = blank(); view = null;
   history.replaceState(null, '', '#/'); route();
 }
@@ -809,7 +831,8 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- khởi động ----------
 (async function boot() {
-  try { await refreshMe(); }
+  try { await bootFetch(); }
   catch (e) { $('#app').innerHTML = `<div class="card" style="max-width:460px;margin:40px auto"><p class="qt">Không kết nối được máy chủ</p><p>${esc(e.message)}</p><button class="btn p" id="rt">Thử lại</button></div>`; $('#rt').onclick = () => location.reload(); return; }
   route();
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

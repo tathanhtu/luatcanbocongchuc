@@ -65,6 +65,9 @@ with sync_playwright() as p:
     s.locator('#bk').click()
     expect(s.get_by_text('sẵn sàng lấy bằng hạng B')).to_be_visible()
     # thi thử
+    s.reload()
+    expect(s.get_by_text('Chào An, sẵn sàng lấy bằng hạng B?')).to_be_visible(timeout=15000)
+    ok(s.evaluate("JSON.parse(localStorage.getItem('hl600-q')).list.length") > 100, 'question bank cached on device')
     s.locator('.side [data-nav="thi"]').click()
     expect(s.get_by_text('Bắt đầu đề thi ngẫu nhiên')).to_be_visible()
     s.locator('#exam').click()
